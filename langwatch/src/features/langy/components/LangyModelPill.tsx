@@ -28,7 +28,7 @@ import { LANGY_CHAT_FEATURE_KEY } from "~/server/modelProviders/codexRestriction
 import {
   modelProviderIcons,
   ProviderIconGlyph,
-} from "~/server/modelProviders/iconsMap";
+} from "~/components/modelProviders/iconsMap";
 import { getModelById } from "~/server/modelProviders/registry";
 import {
   type LangyModelGroup,

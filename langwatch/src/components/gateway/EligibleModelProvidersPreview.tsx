@@ -4,7 +4,7 @@ import { useMemo } from "react";
 
 import { ProviderScopeChips } from "~/components/settings/ProviderScopeChips";
 import { Link } from "~/components/ui/link";
-import { modelProviderIcons } from "~/server/modelProviders/iconsMap";
+import { modelProviderIcons } from "~/components/modelProviders/iconsMap";
 
 import {
   buildScopeHierarchy,

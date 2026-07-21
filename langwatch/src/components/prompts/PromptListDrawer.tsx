@@ -20,8 +20,8 @@ import {
   useDrawer,
 } from "~/hooks/useDrawer";
 import { useAllPromptsForProject } from "~/prompts/hooks/useAllPromptsForProject";
+import { modelProviderIcons } from "~/components/modelProviders/iconsMap";
 import { getDisplayHandle } from "~/prompts/utils/promptHandle";
-import { modelProviderIcons } from "~/server/modelProviders/iconsMap";
 
 export type PromptListDrawerProps = {
   open?: boolean;

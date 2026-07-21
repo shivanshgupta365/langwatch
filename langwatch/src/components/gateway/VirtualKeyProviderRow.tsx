@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import { Checkbox } from "~/components/ui/checkbox";
-import { modelProviderIcons } from "~/server/modelProviders/iconsMap";
+import { modelProviderIcons } from "~/components/modelProviders/iconsMap";
 import { ProviderScopeChips } from "../settings/ProviderScopeChips";
 
 import type {
