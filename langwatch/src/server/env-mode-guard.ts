@@ -9,10 +9,13 @@
  * @see specs/setup/memory-footprint.feature — "pnpm start stays in production
  * mode on a machine with a dev .env"
  */
-export function keepProcessNodeEnv(
-  valueBeforeDotenv: string | undefined,
-  warn: (message: string) => void = (message) => console.warn(message),
-): void {
+export function keepProcessNodeEnv({
+  valueBeforeDotenv,
+  warn = (message) => console.warn(message),
+}: {
+  valueBeforeDotenv: string | undefined;
+  warn?: (message: string) => void;
+}): void {
   if (process.env.NODE_ENV === valueBeforeDotenv) return;
   warn(
     `[langwatch] ignoring NODE_ENV="${process.env.NODE_ENV}" from .env — ` +

@@ -189,16 +189,18 @@ independently. Collapsing them is a *dev-only* convenience, never a prod change.
 
 ### Decision
 
-Add an **opt-in single-process dev mode**, off by default. The default for
-`pnpm dev` is unchanged (two processes). Setting `WORKERS_IN_PROCESS=1` (or
-running `pnpm dev:single`) hosts the worker stack inside the app process.
+Add a **single-process dev mode**, in which one process hosts both the web
+server and the worker stack. `WORKERS_IN_PROCESS=1` (or `pnpm dev:single`)
+selects it explicitly; `WORKERS_IN_PROCESS=0` (or `pnpm dev:workers`) selects
+the standalone worker lane.
 
-> **2026-07 update (memory-footprint work):** single-process is now the
-> DEFAULT for plain `pnpm dev` too, matching the haven default — the second
-> worker process duplicated the entire server module graph (~500 MB). The
-> default only applies when START_WORKERS requested a workers topology; opt
-> back into a standalone lane with `pnpm dev:workers` (WORKERS_IN_PROCESS=0).
-> See `specs/setup/memory-footprint.feature`. Production is unchanged.
+*As first decided (2026-04)* the mode was opt-in and `pnpm dev` defaulted to two
+processes. **Superseded 2026-07 (memory-footprint work): single-process is the
+default for plain `pnpm dev`**, matching the haven default — the second worker
+process duplicated the entire server module graph (~500 MB). The default applies
+only when `START_WORKERS` asked for a workers topology; `pnpm dev:workers` opts
+back into a standalone lane. See `specs/setup/memory-footprint.feature`.
+Production is unchanged either way.
 
 A new process role `"all"` runs the web server AND the worker-side wiring in one
 process. The three prior `processRole === "worker"` gates now go through
@@ -232,5 +234,5 @@ reserving the worker-metrics port in that mode.
   only folds in the *worker* Node process, not those.
 - Known limitation: the web entrypoint does not load `instrumentation.node`, so
   in-process workers produce no-op OTel spans. Run the standalone worker
-  (`pnpm dev`, default) to get worker traces. Follow-up if in-process worker
+  (`pnpm dev:workers`) to get worker traces. Follow-up if in-process worker
   tracing is wanted.

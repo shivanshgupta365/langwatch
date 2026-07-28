@@ -24,26 +24,42 @@ vi.mock("~/server/metrics", () => ({
   evaluationDurationHistogram: { labels: () => ({ observe: () => undefined }) },
 }));
 
-// If DLP were loaded despite the opt-out, requiring this class would run the
-// real SDK; the mock proves the test never reaches it, but keeps the import
-// resolvable.
-const inspectContentMock = vi.fn();
-vi.mock("@google-cloud/dlp", () => ({
-  DlpServiceClient: class {
-    inspectContent = inspectContentMock;
-  },
+// Vitest evaluates a mock factory the first time the module it stands in for is
+// imported, so `loadModule` firing *is* the module being loaded. That is the
+// assertion that matters here: "inspectContent was not called" would still pass
+// if a regression imported the SDK and constructed a client but never inspected
+// anything, and the point of the opt-out is that the heavy dependency is never
+// pulled into the process at all.
+const { loadModule, constructClient, inspectContentMock } = vi.hoisted(() => ({
+  loadModule: vi.fn(),
+  constructClient: vi.fn(),
+  inspectContentMock: vi.fn(),
 }));
+
+vi.mock("@google-cloud/dlp", () => {
+  loadModule();
+  return {
+    DlpServiceClient: class {
+      constructor() {
+        constructClient();
+      }
+      inspectContent = inspectContentMock;
+    },
+  };
+});
 
 import { googleDLPClearPII } from "./piiCheck";
 
 describe("googleDLPClearPII", () => {
   describe("when LANGWATCH_DISABLE_GOOGLE_DLP is set", () => {
-    it("refuses the check without inspecting content", async () => {
+    it("refuses the check without loading the DLP SDK", async () => {
       const obj: Record<string, string> = { field: "call me at 555-123-4567" };
 
       await expect(googleDLPClearPII(obj, "field", "STRICT")).rejects.toThrow(
         /disabled via LANGWATCH_DISABLE_GOOGLE_DLP/,
       );
+      expect(loadModule).not.toHaveBeenCalled();
+      expect(constructClient).not.toHaveBeenCalled();
       expect(inspectContentMock).not.toHaveBeenCalled();
     });
   });

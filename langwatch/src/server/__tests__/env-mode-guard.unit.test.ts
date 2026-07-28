@@ -21,7 +21,7 @@ describe("keepProcessNodeEnv", () => {
       process.env.NODE_ENV = "development"; // what dotenv override left behind
       const warn = vi.fn();
 
-      keepProcessNodeEnv("production", warn);
+      keepProcessNodeEnv({ valueBeforeDotenv: "production", warn });
 
       expect(process.env.NODE_ENV).toBe("production");
       expect(warn).toHaveBeenCalledOnce();
@@ -32,7 +32,7 @@ describe("keepProcessNodeEnv", () => {
       process.env.NODE_ENV = "development";
       const warn = vi.fn();
 
-      keepProcessNodeEnv(undefined, warn);
+      keepProcessNodeEnv({ valueBeforeDotenv: undefined, warn });
 
       expect(process.env.NODE_ENV).toBeUndefined();
       expect(warn).toHaveBeenCalledOnce();
@@ -44,7 +44,7 @@ describe("keepProcessNodeEnv", () => {
       process.env.NODE_ENV = "production";
       const warn = vi.fn();
 
-      keepProcessNodeEnv("production", warn);
+      keepProcessNodeEnv({ valueBeforeDotenv: "production", warn });
 
       expect(process.env.NODE_ENV).toBe("production");
       expect(warn).not.toHaveBeenCalled();

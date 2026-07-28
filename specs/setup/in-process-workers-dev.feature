@@ -39,7 +39,7 @@ Feature: In-process workers for local development
   # consumers, process-manager wake/outbox workers, and the scheduler.
   # `roleRunsWorkers` is bound by src/server/app-layer/__tests__/config.unit.test.ts.
 
-  # --- Default: single-process dev ---
+  # --- Default: one process, workers included ---
 
   @unit
   Scenario: roleRunsWorkers treats worker and all as worker-hosting roles
@@ -49,29 +49,27 @@ Feature: In-process workers for local development
     And it returns false for "web", "migration", and undefined
 
   @unimplemented
-  Scenario: pnpm dev hosts the workers in-process by default
-    Given NODE_ENV is "development" and WORKERS_IN_PROCESS is not set
-    When I run "pnpm dev"
-    Then start.sh does not add a separate "workers" lane
-    And the app boots with the "all" role
-    And the background worker stack starts inside the app process after it is listening
+  Scenario: local development runs as one process by default
+    Given a developer who has not chosen a worker topology
+    When they start local development with "pnpm dev"
+    Then one Node server process runs, not two
+    And background jobs are processed
 
   @unimplemented
-  Scenario: WORKERS_IN_PROCESS=0 opts pnpm dev back into a separate workers lane
-    Given NODE_ENV is "development" and WORKERS_IN_PROCESS is "0"
-    When I run "pnpm dev:workers"
-    Then start.sh adds a separate "workers" lane running "pnpm run start:workers"
-    And the app process boots with the web role (no in-process workers)
+  Scenario: choosing the standalone workers lane
+    Given a developer who wants the app and the workers isolated from each other
+    When they start local development with "pnpm dev:workers"
+    Then the app and the background workers run as separate processes
+    And background jobs are processed
 
   # --- Explicit single-process form (now equivalent to the default) ---
 
   @unimplemented
-  Scenario: WORKERS_IN_PROCESS=1 hosts the worker stack inside the app process
-    Given NODE_ENV is "development" and WORKERS_IN_PROCESS is "1"
-    When I run "pnpm dev" (or "pnpm dev:single")
-    Then start.sh does not add a separate "workers" lane
-    And the app boots with the "all" role
-    And the background worker stack starts inside the app process after it is listening
+  Scenario: asking for the single-process form explicitly
+    Given a developer who wants the workers hosted in the app process
+    When they start local development with "pnpm dev:single"
+    Then one Node server process runs, not two
+    And background jobs are processed
 
   # --- Haven: in-process is the DEFAULT ---
 

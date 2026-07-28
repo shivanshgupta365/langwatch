@@ -52,10 +52,18 @@ function getCredentials(): { project_id: string } | undefined {
 // largest single deps in the server graph, so its module is imported here on
 // first use rather than at boot — and only ever when a google_dlp check
 // actually runs with credentials configured (see dlpCheck's guards).
-let dlpClient: DlpServiceClient | undefined;
+//
+// The *promise* is what is cached, not the resolved client: the module import
+// is asynchronous, so caching only the settled value would let every check that
+// arrives while the first import is still in flight construct its own client.
+// Each of those holds a gRPC channel, and all but the last would be dropped
+// without ever being closed.
+let dlpClient: Promise<DlpServiceClient> | undefined;
 
-async function getDlpClient(): Promise<DlpServiceClient> {
-  if (!dlpClient) {
+function getDlpClient(): Promise<DlpServiceClient> {
+  // Assigned before the first await so concurrent callers observe the in-flight
+  // promise rather than an unset client.
+  dlpClient ??= (async () => {
     // Dynamic import (the sanctioned exception to the "no inline import()"
     // rule — same as server.mts / trpc.ts) so the module loads here on first
     // use, never at boot. Only reached after the guards below confirm DLP is
@@ -63,8 +71,13 @@ async function getDlpClient(): Promise<DlpServiceClient> {
     // use DLP. `import()` rather than `require()` so vitest's module mock
     // intercepts it (a raw require of this externalized dep would not).
     const { DlpServiceClient } = await import("@google-cloud/dlp");
-    dlpClient = new DlpServiceClient({ credentials: getCredentials() });
-  }
+    return new DlpServiceClient({ credentials: getCredentials() });
+  })().catch((error) => {
+    // A failed import or constructor must not poison every later check with the
+    // same rejected promise — drop it so the next call retries.
+    dlpClient = undefined;
+    throw error;
+  });
   return dlpClient;
 }
 

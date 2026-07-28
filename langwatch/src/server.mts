@@ -40,7 +40,7 @@ dotenv.config({
 // NODE_ENV is a runtime mode, not configuration — enforce the "stays
 // shell-only" rule the comment above promises, so a NODE_ENV=development line
 // in .env can't silently de-productionize `pnpm start`.
-keepProcessNodeEnv(nodeEnvBeforeDotenv);
+keepProcessNodeEnv({ valueBeforeDotenv: nodeEnvBeforeDotenv });
 setEnvironment(process.env.ENVIRONMENT ?? "local");
 
 if (process.env.NODE_ENV === "production") {

@@ -29,10 +29,10 @@ Feature: Reduced local dev memory footprint
     Then the workers run as their own process, as before
 
   Scenario: The single-process default is development-only
-    Given the server boots with NODE_ENV=production
+    Given a production deployment
     When the stack starts
-    Then the WORKERS_IN_PROCESS default is not applied
-    And web and workers remain separate deployments
+    Then web and workers still run as separate deployments
+    And nothing a developer set locally can collapse them into one
 
   # Two heavy, rarely-needed dependencies are kept out of the boot graph by
   # config, not loaded eagerly. @google-cloud/dlp (generated protos via
@@ -54,11 +54,11 @@ Feature: Reduced local dev memory footprint
   # the developer opts back in, leaving .env to govern.
   Scenario: Local dev opts out of Google DLP by default
     Given a developer starts a stack with haven
-    When the environment overlay is written
-    Then Google DLP is disabled for that stack
+    When a google_dlp PII check is requested
+    Then the check is refused, so no trace text leaves for Google
     And the @google-cloud/dlp SDK never loads, even with credentials present
-    When the developer sets LANGWATCH_DISABLE_GOOGLE_DLP to false
-    Then haven leaves the setting to .env, so DLP can be exercised locally
+    When the developer opts back in to running DLP locally
+    Then their own configuration governs the check again
 
   Scenario: OTel instrumentation loads only when observability is configured
     Given neither an OTLP endpoint nor a LangWatch API key is set

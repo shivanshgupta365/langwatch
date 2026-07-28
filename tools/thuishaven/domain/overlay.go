@@ -99,7 +99,8 @@ func (s Stack) OverlayEnv() []string {
 	}
 	// Google DLP off by default locally: no local workflow wants trace text leaving
 	// for Google, and the app skips loading @google-cloud/dlp (grpc + generated
-	// protos) entirely when this is set. False emits nothing, leaving .env to decide.
+	// protos) entirely when this is set. False emits nothing, leaving .env to decide
+	// — which is how you opt back in to running the DLP check locally.
 	if s.DisableGoogleDLP {
 		env = append(env, "LANGWATCH_DISABLE_GOOGLE_DLP=true")
 	}

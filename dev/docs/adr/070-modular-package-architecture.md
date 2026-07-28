@@ -1,4 +1,4 @@
-# ADR-058: Modular Package Architecture — bounded-context packages for runtime footprint and type isolation
+# ADR-070: Modular Package Architecture — bounded-context packages for runtime footprint and type isolation
 
 **Date:** 2026-07-21
 
@@ -53,7 +53,7 @@ Restructure `langwatch/` into a strict, acyclic DAG of bounded-context packages.
 
 ### 3.1 The DAG
 
-```
+```text
   shared            (zod contracts, DTO types, pure utils)                  ← everyone
     │
     ├── db            (Prisma client + repositories)        → shared
@@ -122,7 +122,7 @@ Restructure `langwatch/` into a strict, acyclic DAG of bounded-context packages.
 
 Today `app-layer/projects/` is `project.service.ts` + `repositories/` with everything importable. Target shape:
 
-```
+```text
 app-layer/projects/               (later: packages/domain-projects/)
   package.json   exports: { ".": "./contract.ts", "./wire": "./wire.ts" }
   contract.ts    ── PUBLIC, TYPE-ONLY. The entire public surface:
