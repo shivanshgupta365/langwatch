@@ -192,9 +192,22 @@ const PATH_ALIASES: [prefix: string, target: string][] = [
  * ignoring workspace packages entirely — as this guard first did — let a real
  * one through.
  */
+/** The file a package manifest points one subpath at, via `exports` or `main`. */
+const manifestTarget = (manifest: string, subpath: string): string | null => {
+  const pkg = JSON.parse(read(manifest)) as {
+    main?: string;
+    exports?: Record<string, unknown>;
+  };
+  const entry = pkg.exports?.[subpath] ?? (subpath === "." ? pkg.main : null);
+  if (typeof entry === "string") return entry;
+  // Conditional exports ({ import, default, ... }) resolve to their default.
+  const conditional = (entry as { default?: string } | null)?.default;
+  return typeof conditional === "string" ? conditional : null;
+};
+
 const resolveWorkspacePackage = (spec: string): string | null => {
   if (!spec.startsWith("@langwatch/")) return null;
-  const [scope, name, ...rest] = spec.split("/");
+  const [, name, ...rest] = spec.split("/");
   if (!name) return null;
   const subpath = rest.length > 0 ? `./${rest.join("/")}` : ".";
 
@@ -203,24 +216,12 @@ const resolveWorkspacePackage = (spec: string): string | null => {
     const manifest = path.join(pkgDir, "package.json");
     if (!fs.existsSync(manifest)) continue;
 
-    const pkg = JSON.parse(read(manifest)) as {
-      main?: string;
-      exports?: Record<string, unknown>;
-    };
-    const entry = pkg.exports?.[subpath] ?? (subpath === "." ? pkg.main : null);
-    // Conditional exports ({ import, default, ... }) resolve to their default.
-    const target =
-      typeof entry === "string"
-        ? entry
-        : typeof (entry as { default?: string } | null)?.default === "string"
-          ? (entry as { default: string }).default
-          : null;
+    const target = manifestTarget(manifest, subpath);
     if (!target) continue;
 
     const resolved = fileAt(path.resolve(pkgDir, target));
     if (resolved) return resolved;
   }
-  void scope;
   return null;
 };
 
@@ -282,7 +283,26 @@ const bannedPackage = (spec: string): string | null =>
  * cycles a non-event — a cycle yields a chain only if something inside it does —
  * and settles every node exactly once, in O(files + imports).
  */
-const chainsToBrowserUi = (roots: string[]): Map<string, string[]> => {
+/**
+ * The app-internal imports of one file, recording in `directHit` the first
+ * browser-only package the file imports itself.
+ */
+const edgesOf = (file: string, directHit: Map<string, string>): string[] => {
+  const kids: string[] = [];
+  for (const spec of valueImportsOf(file)) {
+    const banned = bannedPackage(spec);
+    if (banned) {
+      if (!directHit.has(file)) directHit.set(file, banned);
+      continue;
+    }
+    const target = resolveAppImport(spec, file);
+    if (target && !isAllowedTerminal(target)) kids.push(target);
+  }
+  return kids;
+};
+
+/** Forward walk from `roots`, collecting the import edges and the direct hits. */
+const walkImportGraph = (roots: string[]) => {
   const children = new Map<string, string[]>();
   const directHit = new Map<string, string>();
   const seen = new Set<string>(roots);
@@ -290,24 +310,21 @@ const chainsToBrowserUi = (roots: string[]): Map<string, string[]> => {
 
   while (queue.length > 0) {
     const file = queue.pop()!;
-    const kids: string[] = [];
-    for (const spec of valueImportsOf(file)) {
-      const banned = bannedPackage(spec);
-      if (banned) {
-        if (!directHit.has(file)) directHit.set(file, banned);
-        continue;
-      }
-      const target = resolveAppImport(spec, file);
-      if (!target || isAllowedTerminal(target)) continue;
-      kids.push(target);
-      if (!seen.has(target)) {
-        seen.add(target);
-        queue.push(target);
-      }
-    }
+    const kids = edgesOf(file, directHit);
     children.set(file, kids);
+    for (const kid of kids) {
+      if (seen.has(kid)) continue;
+      seen.add(kid);
+      queue.push(kid);
+    }
   }
+  return { children, directHit };
+};
 
+/** Reverse the edges, so taint can flood from importee back to importer. */
+const invertEdges = (
+  children: Map<string, string[]>,
+): Map<string, string[]> => {
   const parents = new Map<string, string[]>();
   for (const [file, kids] of children) {
     for (const kid of kids) {
@@ -316,10 +333,18 @@ const chainsToBrowserUi = (roots: string[]): Map<string, string[]> => {
       else parents.set(kid, [file]);
     }
   }
+  return parents;
+};
 
-  // `via` maps a tainted file to the child it reaches the package through, or
-  // null when it imports one itself. Seeded with the direct importers and
-  // flooded backwards, so each file is settled once.
+/**
+ * Maps a tainted file to the child it reaches the package through, or null when
+ * it imports one itself. Seeded with the direct importers and flooded
+ * backwards, so each file is settled exactly once.
+ */
+const floodTaint = (
+  directHit: Map<string, string>,
+  parents: Map<string, string[]>,
+): Map<string, string | null> => {
   const via = new Map<string, string | null>();
   const work: string[] = [];
   for (const file of directHit.keys()) {
@@ -334,24 +359,38 @@ const chainsToBrowserUi = (roots: string[]): Map<string, string[]> => {
       work.push(parent);
     }
   }
+  return via;
+};
+
+/** Walk `via` from one root down to the browser-only package it ends at. */
+const chainFrom = (
+  root: string,
+  via: Map<string, string | null>,
+  directHit: Map<string, string>,
+): string[] => {
+  const chain: string[] = [];
+  const guard = new Set<string>();
+  let cursor: string | undefined = root;
+  while (cursor !== undefined && !guard.has(cursor)) {
+    guard.add(cursor);
+    chain.push(rel(cursor));
+    const next = via.get(cursor);
+    if (next == null) {
+      chain.push(directHit.get(cursor)!);
+      break;
+    }
+    cursor = next;
+  }
+  return chain;
+};
+
+const chainsToBrowserUi = (roots: string[]): Map<string, string[]> => {
+  const { children, directHit } = walkImportGraph(roots);
+  const via = floodTaint(directHit, invertEdges(children));
 
   const chains = new Map<string, string[]>();
   for (const root of roots) {
-    if (!via.has(root)) continue;
-    const chain: string[] = [];
-    const guard = new Set<string>();
-    let cursor: string | undefined = root;
-    while (cursor !== undefined && !guard.has(cursor)) {
-      guard.add(cursor);
-      chain.push(rel(cursor));
-      const next = via.get(cursor);
-      if (next == null) {
-        chain.push(directHit.get(cursor)!);
-        break;
-      }
-      cursor = next;
-    }
-    chains.set(root, chain);
+    if (via.has(root)) chains.set(root, chainFrom(root, via, directHit));
   }
   return chains;
 };
