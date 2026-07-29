@@ -131,17 +131,20 @@ const valueImportsOf = (file: string): string[] => {
   return specs;
 };
 
-const parseValueImports = (file: string): string[] => {
-  const source = read(file);
+/** Side-effect imports: `import "x"`. Always a runtime edge. */
+const sideEffectImports = (source: string): string[] => {
   const specs: string[] = [];
-
-  // Side-effect imports: `import "x"`.
   for (const [, spec] of source.matchAll(
     /(?:^|\n)\s*import\s+["']([^"']+)["']/g,
   )) {
     if (spec) specs.push(spec);
   }
-  // Bound imports/re-exports: `import ... from "x"` / `export ... from "x"`.
+  return specs;
+};
+
+/** Bound imports/re-exports: `import ... from "x"` / `export ... from "x"`. */
+const boundImports = (source: string): string[] => {
+  const specs: string[] = [];
   for (const [, clause, spec] of source.matchAll(
     /(?:^|\n)\s*(?:import|export)\s+([^;'"]*?)\s*from\s*["']([^"']+)["']/g,
   )) {
@@ -150,6 +153,42 @@ const parseValueImports = (file: string): string[] => {
     specs.push(spec);
   }
   return specs;
+};
+
+/**
+ * Dynamic `import("x")` in value position.
+ *
+ * This matters more here than anywhere else: deferring a heavy dependency behind
+ * `await import()` is precisely the technique used to keep it out of the boot
+ * graph, so a guard blind to it would bless the one move most likely to smuggle
+ * the UI stack back in at runtime.
+ *
+ * Two forms are TYPES, erased at compile time, and following them would report
+ * leaks that do not exist: `typeof import("x")`, and the type-query member
+ * access `import("x").Foo` (as in `import("@prisma/client").PrismaClient`).
+ * `(await import("x")).foo` puts a paren between the specifier and the dot, so
+ * it survives the member-access filter. `import("x").then(...)` is skipped along
+ * with them — that under-reports rather than over-reports, which is the safe
+ * direction for a guard.
+ */
+const dynamicImports = (source: string): string[] => {
+  const specs: string[] = [];
+  for (const [, typeQuery, spec, next] of source.matchAll(
+    /(typeof\s+)?import\(\s*["']([^"']+)["']\s*\)(.?)/g,
+  )) {
+    if (!spec || typeQuery || next === ".") continue;
+    specs.push(spec);
+  }
+  return specs;
+};
+
+const parseValueImports = (file: string): string[] => {
+  const source = read(file);
+  return [
+    ...sideEffectImports(source),
+    ...boundImports(source),
+    ...dynamicImports(source),
+  ];
 };
 
 const CANDIDATE_SUFFIXES = [
@@ -475,6 +514,29 @@ describe("browser-only UI never reaches the backend", () => {
 
       expect(resolved).not.toBeNull();
       expect(fs.existsSync(resolved!)).toBe(true);
+    });
+  });
+
+  // Deferring a heavy dependency behind `await import()` is the technique that
+  // keeps it out of the boot graph, so it is also the easiest way to smuggle the
+  // UI stack back in. These two pin the value/type split: miss the first and the
+  // walk has a hole, break the second and every `import("pkg").Type` annotation
+  // becomes a false leak.
+  describe("given a dynamic import", () => {
+    it("follows one in value position, so a deferred require cannot hide", () => {
+      const specs = valueImportsOf(
+        path.join(SRC, "server/tracer/collector/piiCheck.ts"),
+      );
+
+      expect(specs).toContain("@google-cloud/dlp");
+    });
+
+    it("ignores one in type position, because the annotation is erased", () => {
+      const specs = valueImportsOf(
+        path.join(SRC, "server/api/routers/gatewayBudgets.ts"),
+      );
+
+      expect(specs).not.toContain("@prisma/client");
     });
   });
 });

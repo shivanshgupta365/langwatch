@@ -13,11 +13,11 @@
  * @see specs/setup/memory-footprint.feature — "The backend never loads the
  * browser UI stack"
  */
-export const evaluatorTempNameMap: Record<string, string> = {
+export const evaluatorTempNameMap: Readonly<Record<string, string>> = {
   "Azure Content Safety": "Content Safety",
   "OpenAI Moderation": "Moderation",
   "Azure Jailbreak Detection": "Jailbreak Detection",
   "Presidio PII Detection": "PII Detection",
   "Lingua Language Detection": "Language Detection",
   "Azure Prompt Shield": "Prompt Injection Detection",
-};
+} as const;

@@ -138,6 +138,15 @@ if (explicitEndpoint || langwatchTracingEnabled) {
       }),
     ],
   });
+} else {
+  // Silence here is ambiguous: "deliberately off" and "the deploy forgot the
+  // variable" look identical, and the second is only ever discovered by going
+  // looking for traces that were never sent. One line at boot separates them.
+  // Naming the two variables is the point — it is the answer to "why do I see
+  // no traces?" without a trip to the docs.
+  console.log(
+    "[observability] disabled — neither OTEL_EXPORTER_OTLP_ENDPOINT nor LANGWATCH_API_KEY is set; no traces or logs will be exported",
+  );
 }
 
 // Metrics are a separate global MeterProvider (setupObservability only wires
