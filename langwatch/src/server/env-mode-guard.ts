@@ -16,7 +16,14 @@ export function keepProcessNodeEnv({
   valueBeforeDotenv: string | undefined;
   warn?: (message: string) => void;
 }): void {
-  if (process.env.NODE_ENV === valueBeforeDotenv) return;
+  // An exported-but-empty NODE_ENV names no mode, so treat it as unset. Every
+  // shell reader already does (`start.sh`'s `[ -z "$NODE_ENV" ]`,
+  // `check-ports.sh`'s `${NODE_ENV:-production}`); without this the guard would
+  // restore `""`, which env-create.mjs's required z.enum rejects — turning a
+  // boot that used to succeed into an invalid-enum crash.
+  const declaredMode = valueBeforeDotenv || undefined;
+
+  if (process.env.NODE_ENV === declaredMode) return;
 
   // Nothing to protect. The process declared no mode of its own, so .env is the
   // only thing that named one, and there is no production boot here to
@@ -26,12 +33,12 @@ export function keepProcessNodeEnv({
   // default the variable) would then die with "NODE_ENV: Required" rather than
   // boot. A guard against silent de-productionizing must not become the reason
   // the process cannot start at all.
-  if (valueBeforeDotenv === undefined) return;
+  if (declaredMode === undefined) return;
 
   warn(
-    `[langwatch] ignoring NODE_ENV="${process.env.NODE_ENV}" from .env — ` +
-      `keeping "${valueBeforeDotenv}" from the environment. ` +
-      `NODE_ENV is a runtime mode; remove it from .env.`,
+    `[langwatch] ignoring NODE_ENV="${process.env.NODE_ENV}" from the .env ` +
+      `files — keeping "${declaredMode}" from the environment. ` +
+      `NODE_ENV is a runtime mode; remove it from .env / .env.portless.`,
   );
-  process.env.NODE_ENV = valueBeforeDotenv;
+  process.env.NODE_ENV = declaredMode;
 }

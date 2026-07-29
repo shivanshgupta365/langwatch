@@ -217,7 +217,7 @@ The ~80-router / ~516-procedure merged `AppRouter` type exceeds tsgo's serializa
 1. **Explicit `.output()` schemas** on the fat procedures, so the router's type is the declared output, not a deep inference through the service graph.
 2. **Contract-first services** (Section 4.2): routers that consume typed _contracts_ instead of inferring through implementations produce a far smaller inferred type. The contract work and the AppRouter work reinforce each other.
 
-`langwatch/tsconfig.emit-probe.json` (committed in #6018) measures the gap; the remaining errors are the `AppRouter` cluster.
+An emit probe (`langwatch/tsconfig.emit-probe.json`, prototyped in #6018 but never merged — see Phase 0) measures the gap; the remaining errors are the `AppRouter` cluster.
 
 ---
 
@@ -225,13 +225,18 @@ The ~80-router / ~516-procedure merged `AppRouter` type exceeds tsgo's serializa
 
 Each phase is independently valuable and, where marked, **independently shippable**. Ordering is by dependency + unblock-value, with footprint wins pulled as early as they are safe.
 
-### Phase 0 — Foundations (mostly landed in #6018)
+### Phase 0 — Foundations (attempted in #6018; **not** landed)
 
-- **0.1** Composite projects + `tsgo -b` to stop triple-checking (editor tsconfig, app tsgo, tests tsgo each re-check the graph). _Done in #6018._
-- **0.2** Extract the `shared`/`@langwatch/contracts` leaf with declaration emit. _Done in #6018 (~460 import sites)._
+**#6018 was closed without merging.** Nothing in this phase exists on `main`:
+there is no `langwatch/packages/contracts`, no `tsconfig.emit-probe.json`, and no
+`typecheck:packages` script. The work below is prior art to draw on, not a
+foundation to build on — treat all of Phase 0 as still to do.
+
+- **0.1** Composite projects + `tsgo -b` to stop triple-checking (editor tsconfig, app tsgo, tests tsgo each re-check the graph). _Attempted in #6018; must be redone._
+- **0.2** Extract the `shared`/`@langwatch/contracts` leaf with declaration emit. _Attempted in #6018 (~460 import sites rewritten); must be redone._
 - **0.3** **Enforcement scaffolding:** add `eslint-plugin-boundaries` with the DAG encoded as rules, initially in **warn** mode. This is the ratchet — every subsequent phase flips a rule to **error** as it completes. _Ship independently._
 
-**Validation:** `typecheck:packages` (tsgo `--build` of the composite packages) green; eslint boundaries reports the current violation set as the migration backlog.
+**Validation:** a `typecheck:packages` script (tsgo `--build` of the composite packages) — to be added by 0.1 — green; eslint boundaries reports the current violation set as the migration backlog.
 
 ### Phase 1 — Landable footprint wins (independent of the big refactor) — SHIP NOW
 
@@ -356,4 +361,3 @@ Do **not** batch domains: one PR per domain keeps the blast radius reviewable an
 - Heaviest boot packages (post-#6023 census): `zod` 252 mods, `@opentelemetry/otlp-transformer` 54/1.8 MB, `@langchain/core` 172 (via CopilotKit), `openai` 232, `stripe` 136 (SaaS-only). The former frontend leaks — `@ark-ui/react` 876, `@chakra-ui/react` 371, `react-router` 56 — are **gone** as of #6023 (see 4.4); backend boot is now 6,505 modules, with 4 React modules remaining, all legitimately from react-email templates.
 - `getApp()` DI seam exists; services reach each other via `getApp().{planProvider,traces,topicClustering,langy,emailSuppressions,…}`.
 - Prisma: 92 models, connected graph, irreducible; split-generator gives ~zero win (do not repeat that investigation).
-- Related memories: `type-analysis-findings`, `dev-memory-footprint`, `no-full-typecheck`, `vitest-ram-trap`.
