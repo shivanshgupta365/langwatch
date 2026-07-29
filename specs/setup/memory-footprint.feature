@@ -16,6 +16,7 @@ Feature: Reduced local dev memory footprint
   # See specs/setup/in-process-workers-dev.feature for the WORKERS_IN_PROCESS
   # flag mechanics this builds on, and dev/docs/adr/004-docker-dev-environment.md.
 
+  @unimplemented
   Scenario: Plain pnpm dev runs one Node server process by default
     Given a developer runs `pnpm dev` without setting WORKERS_IN_PROCESS
     When the stack boots
@@ -23,11 +24,13 @@ Feature: Reduced local dev memory footprint
     And no separate workers process is started
     And background jobs are processed normally
 
+  @unimplemented
   Scenario: Opting back into the two-process topology
     Given a developer wants the app and workers as separate processes
     When they run `pnpm dev:workers` (or set WORKERS_IN_PROCESS=0)
     Then the workers run as their own process, as before
 
+  @unimplemented
   Scenario: The single-process default is development-only
     Given a production deployment
     When the stack starts
@@ -41,6 +44,7 @@ Feature: Reduced local dev memory footprint
   # instrumentation packages only load when observability is configured, and
   # then only the handful we actually use (not the ~41-package auto bundle).
 
+  @unit
   Scenario: Google DLP loads its cloud SDK only when enabled and used
     Given a project with no google_dlp PII check running
     When the server boots
@@ -52,6 +56,7 @@ Feature: Reduced local dev memory footprint
   # workflow should ship trace text to Google, and the opt-out also keeps the SDK
   # out of the process. It stays a default, not a lock — haven emits nothing when
   # the developer opts back in, leaving .env to govern.
+  @unit
   Scenario: Local dev opts out of Google DLP by default
     Given a developer starts a stack with haven
     When a google_dlp PII check is requested
@@ -60,6 +65,7 @@ Feature: Reduced local dev memory footprint
     When the developer opts back in to running DLP locally
     Then their own configuration governs the check again
 
+  @unimplemented
   Scenario: OTel instrumentation loads only when observability is configured
     Given neither an OTLP endpoint nor a LangWatch API key is set
     When the server or workers boot
@@ -77,12 +83,14 @@ Feature: Reduced local dev memory footprint
   # by the API and the UI belong beside the evaluator catalog both already
   # import, not inside a component.
 
+  @unimplemented
   Scenario: The backend never loads the browser UI stack
     Given the server boots its app-layer, API router, and tRPC root
     When the loaded module graph is inspected
     Then no Chakra UI, Ark UI, Emotion, react-dom or react-router module is resident
     And evaluator display names still resolve for legacy evaluation responses
 
+  @unit
   Scenario: Server code cannot reach browser-only UI, even transitively
     Given a module under src/server
     When it imports a UI toolkit, or a component that imports one
@@ -96,6 +104,7 @@ Feature: Reduced local dev memory footprint
   # de-productionize a production boot (API port moves to PORT+1000, no CSP, no
   # static serving) while the process composition stayed prod. NODE_ENV is a
   # runtime mode, not configuration, so it stays shell-only.
+  @unit
   Scenario: pnpm start stays in production mode on a machine with a dev .env
     Given .env contains NODE_ENV=development
     When the server boots with NODE_ENV=production in its environment
