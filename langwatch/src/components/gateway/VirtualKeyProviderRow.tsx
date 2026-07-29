@@ -1,9 +1,8 @@
 import { Box, Button, HStack, Text, VStack, Wrap } from "@chakra-ui/react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
-
-import { Checkbox } from "~/components/ui/checkbox";
 import { modelProviderIcons } from "~/components/modelProviders/iconsMap";
+import { Checkbox } from "~/components/ui/checkbox";
 import { ProviderScopeChips } from "../settings/ProviderScopeChips";
 
 import type {

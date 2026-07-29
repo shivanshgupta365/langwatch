@@ -1,6 +1,7 @@
 import { Box } from "@chakra-ui/react";
 // biome-ignore lint/style/useImportType: React is needed at runtime for JSX in non-jsdom test environments
 import React from "react";
+import type { modelProviders } from "~/server/modelProviders/registry";
 import { Anthropic } from "../icons/Anthropic";
 import { AWS } from "../icons/AWS";
 import { Azure } from "../icons/Azure";
@@ -8,14 +9,13 @@ import { Cerebras } from "../icons/Cerebras";
 import { Codex } from "../icons/Codex";
 import { Custom } from "../icons/Custom";
 import { DeepSeek } from "../icons/DeepSeek";
+import { ElevenLabs } from "../icons/ElevenLabs";
 import { Gemini } from "../icons/Gemini";
 import { GoogleCloud } from "../icons/GoogleCloud";
-import { ElevenLabs } from "../icons/ElevenLabs";
 import { Groq } from "../icons/Groq";
 import { OpenAI } from "../icons/OpenAI";
 import { Voyage } from "../icons/Voyage";
 import { Xai } from "../icons/Xai";
-import type { modelProviders } from "~/server/modelProviders/registry";
 
 export const modelProviderIcons: Record<
   keyof typeof modelProviders,

@@ -13,6 +13,7 @@ import { groupBy } from "lodash-es";
 import { ChevronRight, FileText, FolderOpen, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { LuArrowLeft } from "react-icons/lu";
+import { modelProviderIcons } from "~/components/modelProviders/iconsMap";
 import { Drawer } from "~/components/ui/drawer";
 import {
   getComplexProps,
@@ -20,7 +21,6 @@ import {
   useDrawer,
 } from "~/hooks/useDrawer";
 import { useAllPromptsForProject } from "~/prompts/hooks/useAllPromptsForProject";
-import { modelProviderIcons } from "~/components/modelProviders/iconsMap";
 import { getDisplayHandle } from "~/prompts/utils/promptHandle";
 
 export type PromptListDrawerProps = {

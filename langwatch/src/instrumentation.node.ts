@@ -29,8 +29,11 @@ const langwatchTracingEnabled = !!process.env.LANGWATCH_API_KEY;
 // synchronous `require` is the way to make the load conditional while keeping
 // the tracer registered before ./start evaluates. Same pattern as workers.ts.
 if (explicitEndpoint || langwatchTracingEnabled) {
-  const { CompositePropagator, W3CBaggagePropagator, W3CTraceContextPropagator } =
-    require("@opentelemetry/core") as typeof import("@opentelemetry/core");
+  const {
+    CompositePropagator,
+    W3CBaggagePropagator,
+    W3CTraceContextPropagator,
+  } = require("@opentelemetry/core") as typeof import("@opentelemetry/core");
   const { OTLPLogExporter } =
     require("@opentelemetry/exporter-logs-otlp-proto") as typeof import("@opentelemetry/exporter-logs-otlp-proto");
   const { OTLPTraceExporter } =
