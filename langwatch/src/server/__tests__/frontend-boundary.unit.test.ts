@@ -85,7 +85,8 @@ const BACKEND_TREES = [
  */
 const BACKEND_ENTRYPOINTS = ["server.mts", "start.ts", "workers.ts"];
 
-const rel = (file: string) => path.relative(SRC, file).split(path.sep).join("/");
+const rel = (file: string) =>
+  path.relative(SRC, file).split(path.sep).join("/");
 
 const isSource = (f: string) =>
   /\.(?:mts|cts|tsx?)$/.test(f) &&
@@ -119,7 +120,18 @@ const read = (file: string): string => {
  * and `export type {...}` are skipped; inline `{ type A, b }` still counts,
  * because `b` is a value.
  */
+const importCache = new Map<string, string[]>();
+
 const valueImportsOf = (file: string): string[] => {
+  const memoized = importCache.get(file);
+  if (memoized !== undefined) return memoized;
+
+  const specs = parseValueImports(file);
+  importCache.set(file, specs);
+  return specs;
+};
+
+const parseValueImports = (file: string): string[] => {
   const source = read(file);
   const specs: string[] = [];
 
@@ -212,8 +224,7 @@ const resolveWorkspacePackage = (spec: string): string | null => {
   return null;
 };
 
-/** Resolve an app-internal specifier to a file, or null if it is a package. */
-const resolveAppImport = (spec: string, fromFile: string): string | null => {
+const resolveUncached = (spec: string, fromFile: string): string | null => {
   for (const [prefix, target] of PATH_ALIASES) {
     if (spec.startsWith(prefix)) {
       return fileAt(path.join(target, spec.slice(prefix.length)));
@@ -226,56 +237,128 @@ const resolveAppImport = (spec: string, fromFile: string): string | null => {
   return resolveWorkspacePackage(spec);
 };
 
+/**
+ * Resolutions are cached, and that is load-bearing rather than a nicety. A miss
+ * costs a fistful of `statSync` calls (every candidate extension, twice), and
+ * popular specifiers are re-asked from hundreds of importers. Uncached, the
+ * walk took ~35s on a CI runner and tripped the 30s test timeout — a guard that
+ * times out reports nothing at all, which looks far too much like passing.
+ *
+ * Only relative specifiers depend on where they were written; alias and
+ * workspace specifiers resolve identically from anywhere, so they share one
+ * entry instead of one per importing directory.
+ */
+const resolutions = new Map<string, string | null>();
+
+/** Resolve an app-internal specifier to a file, or null if it is a package. */
+const resolveAppImport = (spec: string, fromFile: string): string | null => {
+  const key = spec.startsWith(".") ? `${path.dirname(fromFile)} ${spec}` : spec;
+
+  const cached = resolutions.get(key);
+  if (cached !== undefined) return cached;
+
+  const resolved = resolveUncached(spec, fromFile);
+  resolutions.set(key, resolved);
+  return resolved;
+};
+
 const bannedPackage = (spec: string): string | null =>
   BROWSER_ONLY.find((p) => spec === p || spec.startsWith(`${p}/`)) ?? null;
 
-const memo = new Map<string, string[] | null>();
-
 /**
- * A chain from `file` to a browser-only package, or null if it cannot reach one.
+ * Chains from each of `roots` to a browser-only package, computed as a fixed
+ * point rather than by recursive descent.
  *
- * `cycles.hit` tracks whether the answer depended on cutting an import cycle —
- * and this codebase has them (see ADR-058 on `app-layer` ↔ `event-sourcing`). A
- * "cannot reach" computed under a cut cycle may be incomplete, so it is not
- * cached; caching it could hide a real leak behind a cycle. Found chains are
- * always sound, so those cache unconditionally.
+ * Recursion has to cut import cycles, and this codebase has them (see ADR-058
+ * on `app-layer` ↔ `event-sourcing`). A "cannot reach" answer computed under a
+ * cut cycle is not sound, so it cannot be cached — which means it gets
+ * recomputed from every path that reaches it, and the walk degrades sharply as
+ * the graph grows. That is not hypothetical: once this guard learned to resolve
+ * the `@ee` alias and workspace packages, the recursive form took ~35s on a CI
+ * runner and hit the 30s test timeout. A timed-out guard reports nothing, which
+ * is indistinguishable from finding nothing.
+ *
+ * Propagating backwards from the files that import a browser-only package makes
+ * cycles a non-event — a cycle yields a chain only if something inside it does —
+ * and settles every node exactly once, in O(files + imports).
  */
-const chainToBrowserUi = (
-  file: string,
-  stack = new Set<string>(),
-  cycles = { hit: false },
-): string[] | null => {
-  const cached = memo.get(file);
-  if (cached !== undefined) return cached;
-  if (stack.has(file)) {
-    cycles.hit = true;
-    return null;
+const chainsToBrowserUi = (roots: string[]): Map<string, string[]> => {
+  const children = new Map<string, string[]>();
+  const directHit = new Map<string, string>();
+  const seen = new Set<string>(roots);
+  const queue = [...roots];
+
+  while (queue.length > 0) {
+    const file = queue.pop()!;
+    const kids: string[] = [];
+    for (const spec of valueImportsOf(file)) {
+      const banned = bannedPackage(spec);
+      if (banned) {
+        if (!directHit.has(file)) directHit.set(file, banned);
+        continue;
+      }
+      const target = resolveAppImport(spec, file);
+      if (!target || isAllowedTerminal(target)) continue;
+      kids.push(target);
+      if (!seen.has(target)) {
+        seen.add(target);
+        queue.push(target);
+      }
+    }
+    children.set(file, kids);
   }
 
-  stack.add(file);
-  const childCycles = { hit: false };
-  let result: string[] | null = null;
-  for (const spec of valueImportsOf(file)) {
-    const banned = bannedPackage(spec);
-    if (banned) {
-      result = [rel(file), banned];
-      break;
-    }
-    const target = resolveAppImport(spec, file);
-    if (!target || isAllowedTerminal(target)) continue;
-    const downstream = chainToBrowserUi(target, stack, childCycles);
-    if (downstream) {
-      result = [rel(file), ...downstream];
-      break;
+  const parents = new Map<string, string[]>();
+  for (const [file, kids] of children) {
+    for (const kid of kids) {
+      const known = parents.get(kid);
+      if (known) known.push(file);
+      else parents.set(kid, [file]);
     }
   }
-  stack.delete(file);
 
-  if (result !== null || !childCycles.hit) memo.set(file, result);
-  else cycles.hit = true; // inconclusive here, so it is inconclusive for our caller too
+  // `via` maps a tainted file to the child it reaches the package through, or
+  // null when it imports one itself. Seeded with the direct importers and
+  // flooded backwards, so each file is settled once.
+  const via = new Map<string, string | null>();
+  const work: string[] = [];
+  for (const file of directHit.keys()) {
+    via.set(file, null);
+    work.push(file);
+  }
+  while (work.length > 0) {
+    const node = work.pop()!;
+    for (const parent of parents.get(node) ?? []) {
+      if (via.has(parent)) continue;
+      via.set(parent, node);
+      work.push(parent);
+    }
+  }
 
-  return result;
+  const chains = new Map<string, string[]>();
+  for (const root of roots) {
+    if (!via.has(root)) continue;
+    const chain: string[] = [];
+    const guard = new Set<string>();
+    let cursor: string | undefined = root;
+    while (cursor !== undefined && !guard.has(cursor)) {
+      guard.add(cursor);
+      chain.push(rel(cursor));
+      const next = via.get(cursor);
+      if (next == null) {
+        chain.push(directHit.get(cursor)!);
+        break;
+      }
+      cursor = next;
+    }
+    chains.set(root, chain);
+  }
+  return chains;
 };
+
+/** Single-file form, for the self-validation cases below. */
+const chainToBrowserUi = (file: string): string[] | null =>
+  chainsToBrowserUi([file]).get(file) ?? null;
 
 const backendFiles = [
   ...BACKEND_TREES.flatMap((tree) => {
@@ -291,11 +374,10 @@ describe("browser-only UI never reaches the backend", () => {
   describe("given the import graph rooted at every backend source file", () => {
     /** @scenario "Server code cannot reach browser-only UI, even transitively" */
     it("finds no chain from server code into a browser-only package", () => {
-      const violations = backendFiles
-        .filter((f) => !isAllowedTerminal(f))
-        .map((f) => chainToBrowserUi(f))
-        .filter((chain): chain is string[] => chain !== null)
-        .map((chain) => chain.join("\n     -> "));
+      const roots = backendFiles.filter((f) => !isAllowedTerminal(f));
+      const violations = [...chainsToBrowserUi(roots).values()].map((chain) =>
+        chain.join("\n     -> "),
+      );
 
       expect(violations).toEqual([]);
     });
@@ -305,7 +387,10 @@ describe("browser-only UI never reaches the backend", () => {
   // above pass vacuously.
   describe("given a component that genuinely renders Chakra", () => {
     it("still reports a chain, proving the walker resolves imports", () => {
-      const component = path.join(SRC, "components/checks/EvaluatorSelection.tsx");
+      const component = path.join(
+        SRC,
+        "components/checks/EvaluatorSelection.tsx",
+      );
       expect(fs.existsSync(component)).toBe(true);
 
       expect(chainToBrowserUi(component)).not.toBeNull();
@@ -314,9 +399,7 @@ describe("browser-only UI never reaches the backend", () => {
 
   describe("given a type-only import of a component", () => {
     it("does not count it, because types are erased", () => {
-      const specs = valueImportsOf(
-        path.join(SRC, "server/traces/types.ts"),
-      );
+      const specs = valueImportsOf(path.join(SRC, "server/traces/types.ts"));
 
       expect(specs).not.toContain("~/components/messages/MessageCard");
     });
