@@ -769,14 +769,19 @@ func operatorEnvLookup(key string) (string, bool) {
 func operatorEnvKnobs() map[string]string {
 	operatorEnvOnce.Do(func() {
 		cwd, _ := os.Getwd()
-		env := map[string]string{}
-		domain.ReadEnvFile(
-			filepath.Join(gitTopLevel(cwd), "langwatch", ".env"),
-			env,
-		)
-		operatorEnvVars = env
+		operatorEnvVars = operatorEnvIn(filepath.Join(gitTopLevel(cwd), "langwatch"))
 	})
 	return operatorEnvVars
+}
+
+// operatorEnvIn reads the operator-authored .env in lwDir and nothing else.
+// Split out from operatorEnvKnobs so the "and nothing else" half is reachable
+// from a test: pointed at a directory holding both files, it must still not see
+// .env.portless.
+func operatorEnvIn(lwDir string) map[string]string {
+	env := map[string]string{}
+	domain.ReadEnvFile(filepath.Join(lwDir, ".env"), env)
+	return env
 }
 
 var (

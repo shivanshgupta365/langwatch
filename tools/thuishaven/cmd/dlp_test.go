@@ -67,9 +67,10 @@ func TestOptingBackIntoDLPIsNotOverriddenByHavensOwnOverlay(t *testing.T) {
 		}
 	})
 
-	t.Run("when only the operator's .env is consulted", func(t *testing.T) {
-		operator := map[string]string{}
-		domain.ReadEnvFile(filepath.Join(lwDir, ".env"), operator)
+	// operatorEnvIn is the reader operatorEnvKnobs actually uses, so swapping it
+	// back to the merged layers fails here rather than passing quietly.
+	t.Run("when the operator env reader is consulted", func(t *testing.T) {
+		operator := operatorEnvIn(lwDir)
 
 		value, isSet := operator[key]
 		if !isSet {

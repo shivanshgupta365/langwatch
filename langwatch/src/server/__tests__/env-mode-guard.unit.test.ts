@@ -28,7 +28,6 @@ describe("keepProcessNodeEnv", () => {
       expect(warn).toHaveBeenCalledOnce();
       expect(warn.mock.calls[0]![0]).toContain('NODE_ENV="development"');
     });
-
   });
 
   // Unsetting it here is what `pnpm start:app` used to die on: env-create.mjs
