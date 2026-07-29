@@ -63,8 +63,11 @@ One `it` block may carry multiple `@scenario` annotations if it covers several s
 one scenario may be bound by multiple tests.
 
 The `langwatch/scripts/check-feature-parity.ts` script parses watched feature files
-and fails CI if any tagged (`@unit` / `@integration` / `@e2e` / `@regression`) scenario
-has no binding. Opt a feature file into enforcement by adding it to the `WATCHED`
+and fails CI if any tagged (`@unit` / `@integration` / `@e2e` / `@regression` /
+`@manual`) scenario has no binding. `@manual` marks a scenario verified by hand
+against real infrastructure — it still needs a binding, to a test that self-skips
+without credentials, so deleting that test fails the check rather than silently
+orphaning the verification. Opt a feature file into enforcement by adding it to the `WATCHED`
 list inside the script.
 
 Run locally:

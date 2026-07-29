@@ -105,7 +105,15 @@ async function evaluateAzureUsability(): Promise<{
   } catch {
     isDestinationAzure = false;
   }
-  const isDriverRegistered = maybeAzureDriver() !== undefined;
+  // When azure IS the selected backend, a misconfiguration is raised rather
+  // than swallowed — otherwise every read reports the scheme as unconfigured,
+  // contradicting the operator's own setting. Either way, no usable driver.
+  let isDriverRegistered = false;
+  try {
+    isDriverRegistered = maybeAzureDriver() !== undefined;
+  } catch {
+    isDriverRegistered = false;
+  }
   return { isDestinationAzure, isDriverRegistered };
 }
 
@@ -181,8 +189,34 @@ describe("maybeAzureDriver / resolveProjectStorageDestination parity", () => {
 
       expect(isDestinationAzure).toBe(expectedUsable);
       expect(isDriverRegistered).toBe(expectedUsable);
-      // The invariant itself: never one true and the other false.
-      expect(isDestinationAzure).toBe(isDriverRegistered);
+      // The invariant is a ONE-WAY implication, not an equivalence: a
+      // resolvable azure destination always has a driver. The converse is
+      // deliberately false — see the migration case below, where the driver
+      // is registered for reads while writes have already moved to s3.
+      if (isDestinationAzure) expect(isDriverRegistered).toBe(true);
+    });
+  });
+
+  /**
+   * The migration case the equivalence assertion above used to hide: writes
+   * have moved to s3, so the destination is NOT azure, while the driver stays
+   * registered so already-written azure-blob:// objects remain readable.
+   * The table had no row for it, which is the only reason the equivalence
+   * ever passed.
+   */
+  describe("given the backend has moved to s3 while the Azure settings remain for reads", () => {
+    /** @scenario "Historical Azure objects stay readable after moving writes to S3" */
+    it("resolves writes away from azure while keeping the azure read driver registered", async () => {
+      mockEnv.STORED_OBJECTS_BACKEND = "s3";
+      mockEnv.AZURE_BLOB_ACCOUNT_NAME = "lwacct";
+      mockEnv.AZURE_BLOB_ACCOUNT_KEY = "key-value";
+      mockEnv.AZURE_BLOB_CONTAINER = "lw-container";
+
+      const { isDestinationAzure, isDriverRegistered } =
+        await evaluateAzureUsability();
+
+      expect(isDestinationAzure).toBe(false);
+      expect(isDriverRegistered).toBe(true);
     });
   });
 
