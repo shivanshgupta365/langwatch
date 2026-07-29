@@ -220,17 +220,6 @@ const PATH_ALIASES: [prefix: string, target: string][] = [
   ["@ee/", path.join(APP_ROOT, "ee")],
 ];
 
-/**
- * A workspace package (`@langwatch/*`) resolved through its own `exports` map.
- *
- * Honouring `exports` is the point, not pedantry: a package's barrel and its
- * leaf modules are different reachability stories. `@langwatch/react-rum`
- * re-exports `startBrowserTracing` (→ `@opentelemetry/sdk-trace-web`) from its
- * root, while `@langwatch/react-rum/constants` is plain strings and numbers.
- * Resolving every subpath to the barrel would report the safe import as a leak;
- * ignoring workspace packages entirely — as this guard first did — let a real
- * one through.
- */
 /** The file a package manifest points one subpath at, via `exports` or `main`. */
 const manifestTarget = (manifest: string, subpath: string): string | null => {
   const pkg = JSON.parse(read(manifest)) as {
@@ -244,6 +233,17 @@ const manifestTarget = (manifest: string, subpath: string): string | null => {
   return typeof conditional === "string" ? conditional : null;
 };
 
+/**
+ * A workspace package (`@langwatch/*`) resolved through its own `exports` map.
+ *
+ * Honouring `exports` is the point, not pedantry: a package's barrel and its
+ * leaf modules are different reachability stories. `@langwatch/react-rum`
+ * re-exports `startBrowserTracing` (→ `@opentelemetry/sdk-trace-web`) from its
+ * root, while `@langwatch/react-rum/constants` is plain strings and numbers.
+ * Resolving every subpath to the barrel would report the safe import as a leak;
+ * ignoring workspace packages entirely — as this guard first did — let a real
+ * one through.
+ */
 const resolveWorkspacePackage = (spec: string): string | null => {
   if (!spec.startsWith("@langwatch/")) return null;
   const [, name, ...rest] = spec.split("/");
@@ -306,22 +306,28 @@ const bannedPackage = (spec: string): string | null =>
   BROWSER_ONLY.find((p) => spec === p || spec.startsWith(`${p}/`)) ?? null;
 
 /**
- * Chains from each of `roots` to a browser-only package, computed as a fixed
- * point rather than by recursive descent.
+ * Whether this file actually renders JSX, and therefore imports
+ * `react/jsx-runtime` at runtime.
  *
- * Recursion has to cut import cycles, and this codebase has them (see ADR-058
- * on `app-layer` ↔ `event-sourcing`). A "cannot reach" answer computed under a
- * cut cycle is not sound, so it cannot be cached — which means it gets
- * recomputed from every path that reaches it, and the walk degrades sharply as
- * the graph grows. That is not hypothetical: once this guard learned to resolve
- * the `@ee` alias and workspace packages, the recursive form took ~35s on a CI
- * runner and hit the 30s test timeout. A timed-out guard reports nothing, which
- * is indistinguishable from finding nothing.
+ * Under `jsx: "react-jsx"` that import is *emitted by the compiler* — it appears
+ * nowhere in the source, so no amount of parsing specifiers will ever find it.
+ * The 37 files under `components/icons/` contain literally no import statement
+ * at all, yet each one loads React. Without this rule they look inert, and
+ * server code importing one would pull the UI stack into every backend process
+ * with the guard still green — precisely the leaf class the leak this guard
+ * exists to prevent travelled through.
  *
- * Propagating backwards from the files that import a browser-only package makes
- * cycles a non-event — a cycle yields a chain only if something inside it does —
- * and settles every node exactly once, in O(files + imports).
+ * The extension alone is not the signal: `server/modelProviders/llmModelCost.tsx`
+ * and `features/onboarding/.../registry.tsx` are `.tsx` files with no JSX in
+ * them, so nothing is emitted and flagging them would be a false positive. Every
+ * real JSX element has to close, either `</tag>` or `/>`, so requiring one of
+ * those keeps the rule to files that genuinely render. A `</` inside a string or
+ * comment could over-report; none does today, and the failure direction of a
+ * miss is a silent hole, so the check is deliberately the cheap one.
  */
+const rendersJsx = (file: string): boolean =>
+  /\.[jt]sx$/.test(file) && /<\/|\/>/.test(read(file));
+
 /**
  * The app-internal imports of one file, recording in `directHit` the first
  * browser-only package the file imports itself.
@@ -350,6 +356,11 @@ const walkImportGraph = (roots: string[]) => {
   while (queue.length > 0) {
     const file = queue.pop()!;
     const kids = edgesOf(file, directHit);
+    // After `edgesOf`, so an explicit browser-package import stays the reported
+    // cause; the emitted JSX runtime is the fallback for files that have none.
+    if (!directHit.has(file) && rendersJsx(file)) {
+      directHit.set(file, "react/jsx-runtime");
+    }
     children.set(file, kids);
     for (const kid of kids) {
       if (seen.has(kid)) continue;
@@ -423,6 +434,23 @@ const chainFrom = (
   return chain;
 };
 
+/**
+ * Chains from each of `roots` to a browser-only package, computed as a fixed
+ * point rather than by recursive descent.
+ *
+ * Recursion has to cut import cycles, and this codebase has them (see ADR-070
+ * on `app-layer` ↔ `event-sourcing`). A "cannot reach" answer computed under a
+ * cut cycle is not sound, so it cannot be cached — which means it gets
+ * recomputed from every path that reaches it, and the walk degrades sharply as
+ * the graph grows. That is not hypothetical: once this guard learned to resolve
+ * the `@ee` alias and workspace packages, the recursive form took ~35s on a CI
+ * runner and hit the 30s test timeout. A timed-out guard reports nothing, which
+ * is indistinguishable from finding nothing.
+ *
+ * Propagating backwards from the files that import a browser-only package makes
+ * cycles a non-event — a cycle yields a chain only if something inside it does —
+ * and settles every node exactly once, in O(files + imports).
+ */
 const chainsToBrowserUi = (roots: string[]): Map<string, string[]> => {
   const { children, directHit } = walkImportGraph(roots);
   const via = floodTaint(directHit, invertEdges(children));
@@ -514,6 +542,27 @@ describe("browser-only UI never reaches the backend", () => {
 
       expect(resolved).not.toBeNull();
       expect(fs.existsSync(resolved!)).toBe(true);
+    });
+  });
+
+  // The compiler-emitted `react/jsx-runtime` import is the one edge that is in
+  // no file's source. An icon component is the sharpest case: it has no import
+  // statement whatsoever, so before this rule it was a dead end in the walk
+  // rather than the React leaf it actually is.
+  describe("given a component whose only React edge is the JSX runtime", () => {
+    it("reports a chain, even with no import statement in the file", () => {
+      const icon = path.join(SRC, "components/icons/OpenAI.tsx");
+      expect(fs.existsSync(icon)).toBe(true);
+      expect(read(icon)).not.toMatch(/^import/m);
+
+      expect(chainToBrowserUi(icon)).not.toBeNull();
+    });
+
+    it("leaves a .tsx that renders nothing alone, so the rule is not the extension", () => {
+      const noJsx = path.join(SRC, "server/modelProviders/llmModelCost.tsx");
+      expect(fs.existsSync(noJsx)).toBe(true);
+
+      expect(chainToBrowserUi(noJsx)).toBeNull();
     });
   });
 
