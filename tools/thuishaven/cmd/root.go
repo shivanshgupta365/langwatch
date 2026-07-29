@@ -144,11 +144,18 @@ func wire(logger *zap.Logger, isAgent bool) deps {
 		obsConsoleLevel = ""
 	}
 
-	// Resolved through the dotenv layers, not the process environment alone: the
+	// Resolved through the operator's own .env, not the full dotenv layering: the
 	// overlay haven writes is loaded last with override:true, so a knob read only
 	// from the shell would let haven's default beat a langwatch/.env line that
 	// says otherwise — and the opt-in would silently not work.
-	disableDLP, disableDLPSet := dotenvLookup("LANGWATCH_DISABLE_GOOGLE_DLP")
+	//
+	// It must exclude .env.portless specifically, because this is the one knob
+	// haven itself writes there (domain.Stack.OverlayEnv). Reading the merged
+	// layers means that from the second `haven up` onward haven is reading back
+	// its own output: it sees the "true" it wrote last time, concludes the
+	// operator asked for it, and rewrites it — so a `.env` opt-in can never win
+	// no matter how many times you set it. An overlay is output, not input.
+	disableDLP, disableDLPSet := operatorEnvLookup("LANGWATCH_DISABLE_GOOGLE_DLP")
 
 	cfg := app.Config{
 		Naming:                   naming,
@@ -750,9 +757,33 @@ func dotenvKnobs() map[string]string {
 	return dotenvVars
 }
 
+// operatorEnvLookup is dotenvLookup restricted to files a human wrote: the
+// process environment and langwatch/.env, never the .env.portless overlay haven
+// generates. Use it for any knob haven also *writes*, so that reading a
+// preference cannot pick up haven's own last answer instead of the operator's.
+func operatorEnvLookup(key string) (string, bool) {
+	return resolveKnob(key, os.LookupEnv, operatorEnvKnobs)
+}
+
+// operatorEnvKnobs loads only langwatch/.env — deliberately not the overlay.
+func operatorEnvKnobs() map[string]string {
+	operatorEnvOnce.Do(func() {
+		cwd, _ := os.Getwd()
+		env := map[string]string{}
+		domain.ReadEnvFile(
+			filepath.Join(gitTopLevel(cwd), "langwatch", ".env"),
+			env,
+		)
+		operatorEnvVars = env
+	})
+	return operatorEnvVars
+}
+
 var (
-	dotenvOnce sync.Once
-	dotenvVars map[string]string
+	dotenvOnce      sync.Once
+	dotenvVars      map[string]string
+	operatorEnvOnce sync.Once
+	operatorEnvVars map[string]string
 )
 
 // envTruthy reports whether an env var is set to a common "on" value. Accepts the

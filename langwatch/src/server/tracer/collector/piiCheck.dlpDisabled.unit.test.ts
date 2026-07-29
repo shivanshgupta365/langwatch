@@ -52,6 +52,7 @@ import { googleDLPClearPII } from "./piiCheck";
 
 describe("googleDLPClearPII", () => {
   describe("when LANGWATCH_DISABLE_GOOGLE_DLP is set", () => {
+    /** @scenario "Google DLP loads its cloud SDK only when enabled and used" */
     it("refuses the check without loading the DLP SDK", async () => {
       const obj: Record<string, string> = { field: "call me at 555-123-4567" };
 
