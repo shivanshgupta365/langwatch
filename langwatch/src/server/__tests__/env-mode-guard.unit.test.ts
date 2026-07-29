@@ -17,6 +17,7 @@ afterEach(() => {
 
 describe("keepProcessNodeEnv", () => {
   describe("when .env overrode NODE_ENV after the process set it", () => {
+    /** @scenario "pnpm start stays in production mode on a machine with a dev .env" */
     it("restores the process-level value and warns", () => {
       process.env.NODE_ENV = "development"; // what dotenv override left behind
       const warn = vi.fn();
@@ -28,14 +29,30 @@ describe("keepProcessNodeEnv", () => {
       expect(warn.mock.calls[0]![0]).toContain('NODE_ENV="development"');
     });
 
-    it("unsets NODE_ENV when the process had none before dotenv", () => {
+  });
+
+  // Unsetting it here is what `pnpm start:app` used to die on: env-create.mjs
+  // validates NODE_ENV as a required z.enum, so an unset value is not "no mode"
+  // but a hard startup failure ("NODE_ENV: Required"). With no process-level
+  // value there is also no production boot to protect, so the guard has nothing
+  // to do and must leave .env's answer alone.
+  describe("when the process declared no NODE_ENV of its own", () => {
+    it("leaves the .env value in place, so the app can still boot", () => {
       process.env.NODE_ENV = "development";
       const warn = vi.fn();
 
       keepProcessNodeEnv({ valueBeforeDotenv: undefined, warn });
 
-      expect(process.env.NODE_ENV).toBeUndefined();
-      expect(warn).toHaveBeenCalledOnce();
+      expect(process.env.NODE_ENV).toBe("development");
+    });
+
+    it("stays silent, because nothing was overridden", () => {
+      process.env.NODE_ENV = "development";
+      const warn = vi.fn();
+
+      keepProcessNodeEnv({ valueBeforeDotenv: undefined, warn });
+
+      expect(warn).not.toHaveBeenCalled();
     });
   });
 
