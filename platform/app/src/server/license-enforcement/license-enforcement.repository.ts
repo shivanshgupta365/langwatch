@@ -176,7 +176,11 @@ export class LicenseEnforcementRepository
     organizationId: string,
   ): Promise<MemberClassificationContext> {
     const users = await this.prisma.organizationUser.findMany({
-      where: { organizationId },
+      // An unclaimed agent-onboarding placeholder holds an ADMIN membership so
+      // the organization has an owner from day 0, but nobody is sitting in that
+      // seat — counting it would bill a temporary account for a person who does
+      // not exist, and could push a real org over its member limit.
+      where: { organizationId, user: { unclaimedAt: null } },
       select: { userId: true, role: true },
     });
 
