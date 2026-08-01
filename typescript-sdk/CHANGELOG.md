@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v1.1.0...typescript-sdk@v1.2.0) (2026-08-01)
+
+
+### Features
+
+* **experiments-v3:** add a Bradley-Terry leaderboard chart for the Comparison evaluator ([#5103](https://github.com/langwatch/langwatch/issues/5103)) ([#6110](https://github.com/langwatch/langwatch/issues/6110)) ([3fdc675](https://github.com/langwatch/langwatch/commit/3fdc675322a71d9c0c25face6e3bd12baad6f243))
+
 ## [1.1.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v1.0.0...typescript-sdk@v1.1.0) (2026-07-31)
 
 
