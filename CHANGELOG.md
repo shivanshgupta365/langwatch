@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.9.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.8.0...langwatch@v3.9.0) (2026-08-01)
+
+
+### Features
+
+* **experiments-v3:** add a Bradley-Terry leaderboard chart for the Comparison evaluator ([#5103](https://github.com/langwatch/langwatch/issues/5103)) ([#6110](https://github.com/langwatch/langwatch/issues/6110)) ([3fdc675](https://github.com/langwatch/langwatch/commit/3fdc675322a71d9c0c25face6e3bd12baad6f243))
+* **experiments:** group comparison table by dataset-entry metadata ([#4638](https://github.com/langwatch/langwatch/issues/4638)) ([d992b08](https://github.com/langwatch/langwatch/commit/d992b088406df781adc827ab2647a40a08f8cbc5))
+* **scenarios:** export scenario run history as CSV ([#6273](https://github.com/langwatch/langwatch/issues/6273)) ([1fb5e8e](https://github.com/langwatch/langwatch/commit/1fb5e8ed8bf5d1f656b9cca69e82f06847f35a87))
+
+
+### Bug Fixes
+
+* **automations:** serialize graph-trigger sweeps in one lane per tenant ([#6414](https://github.com/langwatch/langwatch/issues/6414)) ([05d3b74](https://github.com/langwatch/langwatch/commit/05d3b74f8c1e8146531986a950de4b72bfab6c88))
+* **clickhouse:** replicate the rollup tables a Replicated database was silently fragmenting ([#6418](https://github.com/langwatch/langwatch/issues/6418)) ([3a98a7c](https://github.com/langwatch/langwatch/commit/3a98a7ccb606f2c7ecc7d07c93750c51d1750de2))
+* **event-sourcing:** restore traceSummary to the 500-event fold coalesce default ([#6408](https://github.com/langwatch/langwatch/issues/6408)) ([f754fe1](https://github.com/langwatch/langwatch/commit/f754fe1700800c030d12fcc7e4e6fcb5f6c4dd0f))
+
 ## [3.8.0](https://github.com/langwatch/langwatch/compare/langwatch@v3.7.0...langwatch@v3.8.0) (2026-07-31)
 
 
